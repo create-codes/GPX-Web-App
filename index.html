@@ -6,7 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <!-- Load Leaflet LOCALLY (no CDN) -->
-  <link rel="stylesheet" href="libs/leaflet.css
+  <link rel="stylesheet" href="libs/leaflet.css">
+  <!-- CDN fallback CSS (optional) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 
   <style>
     /* Full-viewport map */
@@ -46,98 +48,109 @@
 
   <div id="status"></div>
 
-
-  <!-- Your app code -->
+  <!-- Try to load local Leaflet first; fallback to CDN if required -->
+  <script src="libs/leaflet.js"></script>
   <script>
-    // --- Minimal status/toast helper ---
-    const statusEl = document.getElementById('status');
-    function setStatus(msg, ms = 2500) {
-      console.log('[LeafletLocal]', msg);
-      statusEl.textContent = msg;
-      statusEl.style.display = 'block';
-      clearTimeout(setStatus._t);
-      setStatus._t = setTimeout(() => (statusEl.style.display = 'none'), ms);
-    }
-
-    // --- Sanity check: Leaflet must be present now ---
-    if (typeof L === 'undefined') {
-      alert('❌ Leaflet failed to load from local files.\n\nMake sure libs/leaflet.css and libs/leaflet.js exist relative to index.html.');
-      throw new Error('Leaflet not loaded (local files missing or wrong path).');
-    }
-
-    // --- Create the map ---
-    const map = L.map('map', { center: [45, -73], zoom: 5 });
-
-    // Ensure proper sizing after first paint & on resize
-    setTimeout(() => map.invalidateSize(), 0);
-    window.addEventListener('resize', () => map.invalidateSize());
-
-    // --- Local (no-network) grid base layer for offline/blocked environments ---
-    function gridCreateTileFactory() {
-      // Return a createTile function compatible with L.GridLayer
-      return function createTile(coords) {
-        const c = document.createElement('canvas');
-        c.width = c.height = 256;
-        const ctx = c.getContext('2d');
-
-        // Background
-        ctx.fillStyle = '#121826';
-        ctx.fillRect(0, 0, 256, 256);
-
-        // Grid lines
-        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-        ctx.lineWidth = 1;
-        for (let i = 0; i <= 256; i += 32) {
-          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
-          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
-        }
-
-        // Label z/x/y
-        ctx.fillStyle = 'rgba(255,255,255,0.5)';
-        ctx.font = '12px system-ui';
-        ctx.fillText(`z${coords.z} x${coords.x} y${coords.y}`, 8, 18);
-
-        return c;
+    // small helper to ensure Leaflet is available before running the app
+    function ensureLeaflet(callback) {
+      if (typeof L !== 'undefined') return callback();
+      const s = document.createElement('script');
+      s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      s.onload = callback;
+      s.onerror = function() {
+        alert('❌ Leaflet failed to load from both local libs/ and CDN.');
       };
+      document.head.appendChild(s);
     }
+  </script>
 
-    const GridClass = L.GridLayer.extend({ createTile: gridCreateTileFactory() });
-    const gridLayer = new GridClass({ attribution: 'Local grid' });
-
-    // --- OSM tile layer (requires network access to tile.openstreetmap.org) ---
-    const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors'
-    });
-
-    // Wire tile events to show if tiles are loading or blocked
-    osmLayer.on('tileload', () => setStatus('✅ OSM tile loaded'));
-    osmLayer.on('tileerror', () => setStatus('⚠️ OSM tile error (blocked/offline?)'));
-
-    // --- Base layer switching buttons ---
-    const useGridBtn = document.getElementById('useGrid');
-    const useOSMBtn  = document.getElementById('useOSM');
-
-    function setBase(layerName) {
-      if (map.hasLayer(gridLayer)) map.removeLayer(gridLayer);
-      if (map.hasLayer(osmLayer))  map.removeLayer(osmLayer);
-
-      if (layerName === 'osm') {
-        osmLayer.addTo(map);
-        setStatus('Using OSM tiles');
-        localStorage.setItem('leafletLocalBase', 'osm');
-      } else {
-        gridLayer.addTo(map);
-        setStatus('Using local grid (no network needed)');
-        localStorage.setItem('leafletLocalBase', 'grid');
+  <!-- Your app code (runs after Leaflet available) -->
+  <script>
+    ensureLeaflet(function initApp() {
+      // --- Minimal status/toast helper ---
+      const statusEl = document.getElementById('status');
+      function setStatus(msg, ms = 2500) {
+        console.log('[LeafletLocal]', msg);
+        statusEl.textContent = msg;
+        statusEl.style.display = 'block';
+        clearTimeout(setStatus._t);
+        setStatus._t = setTimeout(() => (statusEl.style.display = 'none'), ms);
       }
-    }
 
-    useGridBtn.addEventListener('click', () => setBase('grid'));
-    useOSMBtn.addEventListener('click',  () => setBase('osm'));
+      // --- Create the map ---
+      const map = L.map('map', { center: [45, -73], zoom: 5 });
 
-    // Initial base from previous session or default to grid
-    setBase(localStorage.getItem('leafletLocalBase') || 'grid');
+      // Ensure proper sizing after first paint & on resize
+      setTimeout(() => map.invalidateSize(), 0);
+      window.addEventListener('resize', () => map.invalidateSize());
+
+      // --- Local (no-network) grid base layer for offline/blocked environments ---
+      function gridCreateTileFactory() {
+        // Return a createTile function compatible with L.GridLayer
+        return function createTile(coords) {
+          const c = document.createElement('canvas');
+          c.width = c.height = 256;
+          const ctx = c.getContext('2d');
+
+          // Background
+          ctx.fillStyle = '#121826';
+          ctx.fillRect(0, 0, 256, 256);
+
+          // Grid lines
+          ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+          ctx.lineWidth = 1;
+          for (let i = 0; i <= 256; i += 32) {
+            ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+          }
+
+          // Label z/x/y
+          ctx.fillStyle = 'rgba(255,255,255,0.5)';
+          ctx.font = '12px system-ui';
+          ctx.fillText(`z${coords.z} x${coords.x} y${coords.y}`, 8, 18);
+
+          return c;
+        };
+      }
+
+      const GridClass = L.GridLayer.extend({ createTile: gridCreateTileFactory() });
+      const gridLayer = new GridClass({ attribution: 'Local grid' });
+
+      // --- OSM tile layer (requires network access to tile.openstreetmap.org) ---
+      const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+      });
+
+      // Wire tile events to show if tiles are loading or blocked
+      osmLayer.on('tileload', () => setStatus('✅ OSM tile loaded'));
+      osmLayer.on('tileerror', () => setStatus('⚠️ OSM tile error (blocked/offline?)'));
+
+      // --- Base layer switching buttons ---
+      const useGridBtn = document.getElementById('useGrid');
+      const useOSMBtn  = document.getElementById('useOSM');
+
+      function setBase(layerName) {
+        if (map.hasLayer(gridLayer)) map.removeLayer(gridLayer);
+        if (map.hasLayer(osmLayer))  map.removeLayer(osmLayer);
+
+        if (layerName === 'osm') {
+          osmLayer.addTo(map);
+          setStatus('Using OSM tiles');
+          localStorage.setItem('leafletLocalBase', 'osm');
+        } else {
+          gridLayer.addTo(map);
+          setStatus('Using local grid (no network needed)');
+          localStorage.setItem('leafletLocalBase', 'grid');
+        }
+      }
+
+      useGridBtn.addEventListener('click', () => setBase('grid'));
+      useOSMBtn.addEventListener('click',  () => setBase('osm'));
+
+      // Initial base from previous session or default to grid
+      setBase(localStorage.getItem('leafletLocalBase') || 'grid');
+    });
   </script>
 </body>
 </html>
