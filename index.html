@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Leaflet Local Load – Minimal Map</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <!-- Load Leaflet LOCALLY (no CDN) -->
+  <link rel="stylesheet" href="libs/leaflet.css
+
+  <style>
+    /* Full-viewport map */
+    html, body { height: 100%; margin: 0; }
+    #map { position: absolute; inset: 0; background: #0f1115; }
+
+    /* Simple status/toast */
+    #status {
+      position: absolute; z-index: 1000; bottom: 12px; left: 12px;
+      background: #1f2330; color: #fff; border: 1px solid #2a2f3e;
+      padding: 6px 10px; border-radius: 8px; font: 12px system-ui;
+      display: none; opacity: 0.95;
+    }
+
+    /* Optional: tiny toolbar to test base tiles vs local grid */
+    .toolbar {
+      position: absolute; z-index: 1000; top: 10px; left: 10px;
+      background: #ffffff; border: 1px solid #ccd2dd; border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      padding: 8px; display: flex; gap: 8px; align-items: center;
+      font: 14px system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    }
+    .btn {
+      background: #1f2330; color: #fff; border: 1px solid #2a2f3e;
+      padding: 6px 10px; border-radius: 8px; cursor: pointer;
+    }
+    .btn:hover { background: #2a2f3e; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="toolbar">
+    <button id="useGrid" class="btn" type="button">Use local grid</button>
+    <button id="useOSM"  class="btn" type="button">Use OSM tiles</button>
+  </div>
+
+  <div id="status"></div>
+
+
+  <!-- Your app code -->
+  <script>
+    // --- Minimal status/toast helper ---
+    const statusEl = document.getElementById('status');
+    function setStatus(msg, ms = 2500) {
+      console.log('[LeafletLocal]', msg);
+      statusEl.textContent = msg;
+      statusEl.style.display = 'block';
+      clearTimeout(setStatus._t);
+      setStatus._t = setTimeout(() => (statusEl.style.display = 'none'), ms);
+    }
+
+    // --- Sanity check: Leaflet must be present now ---
+    if (typeof L === 'undefined') {
+      alert('❌ Leaflet failed to load from local files.\n\nMake sure libs/leaflet.css and libs/leaflet.js exist relative to index.html.');
+      throw new Error('Leaflet not loaded (local files missing or wrong path).');
+    }
+
+    // --- Create the map ---
+    const map = L.map('map', { center: [45, -73], zoom: 5 });
+
+    // Ensure proper sizing after first paint & on resize
+    setTimeout(() => map.invalidateSize(), 0);
+    window.addEventListener('resize', () => map.invalidateSize());
+
+    // --- Local (no-network) grid base layer for offline/blocked environments ---
+    function gridCreateTileFactory() {
+      // Return a createTile function compatible with L.GridLayer
+      return function createTile(coords) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 256;
+        const ctx = c.getContext('2d');
+
+        // Background
+        ctx.fillStyle = '#121826';
+        ctx.fillRect(0, 0, 256, 256);
+
+        // Grid lines
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 256; i += 32) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+        }
+
+        // Label z/x/y
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.font = '12px system-ui';
+        ctx.fillText(`z${coords.z} x${coords.x} y${coords.y}`, 8, 18);
+
+        return c;
+      };
+    }
+
+    const GridClass = L.GridLayer.extend({ createTile: gridCreateTileFactory() });
+    const gridLayer = new GridClass({ attribution: 'Local grid' });
+
+    // --- OSM tile layer (requires network access to tile.openstreetmap.org) ---
+    const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors'
+    });
+
+    // Wire tile events to show if tiles are loading or blocked
+    osmLayer.on('tileload', () => setStatus('✅ OSM tile loaded'));
+    osmLayer.on('tileerror', () => setStatus('⚠️ OSM tile error (blocked/offline?)'));
+
+    // --- Base layer switching buttons ---
+    const useGridBtn = document.getElementById('useGrid');
+    const useOSMBtn  = document.getElementById('useOSM');
+
+    function setBase(layerName) {
+      if (map.hasLayer(gridLayer)) map.removeLayer(gridLayer);
+      if (map.hasLayer(osmLayer))  map.removeLayer(osmLayer);
+
+      if (layerName === 'osm') {
+        osmLayer.addTo(map);
+        setStatus('Using OSM tiles');
+        localStorage.setItem('leafletLocalBase', 'osm');
+      } else {
+        gridLayer.addTo(map);
+        setStatus('Using local grid (no network needed)');
+        localStorage.setItem('leafletLocalBase', 'grid');
+      }
+    }
+
+    useGridBtn.addEventListener('click', () => setBase('grid'));
+    useOSMBtn.addEventListener('click',  () => setBase('osm'));
+
+    // Initial base from previous session or default to grid
+    setBase(localStorage.getItem('leafletLocalBase') || 'grid');
+  </script>
+</body>
+</html>
